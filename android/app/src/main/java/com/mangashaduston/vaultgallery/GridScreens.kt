@@ -1,0 +1,457 @@
+package com.mangashaduston.vaultgallery
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Thumb(
+    key: String,
+    load: suspend () -> Bitmap?,
+    durationMs: Long?,
+    favorite: Boolean,
+    selected: Boolean?,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val image by produceState<ImageBitmap?>(ImageCache.get(key)?.asImageBitmap(), key) {
+        if (value == null) value = load()?.also { ImageCache.put(key, it) }?.asImageBitmap()
+    }
+    Box(
+        Modifier.aspectRatio(1f)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (favorite) {
+            Icon(Icons.Filled.Favorite, null, tint = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).size(14.dp))
+        }
+        if (durationMs != null) {
+            Text(formatDuration(durationMs), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp))
+        }
+        if (selected != null) {
+            if (selected) {
+                Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.25f)))
+                Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(22.dp).background(Color.White, CircleShape))
+            } else {
+                Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.25f)))
+            }
+        }
+    }
+}
+
+fun formatDuration(ms: Long): String {
+    val s = (ms / 1000).toInt()
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+private fun FilterRow(current: MediaFilter, onChange: (MediaFilter) -> Unit) {
+    Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (f in MediaFilter.entries) {
+            FilterChip(selected = f == current, onClick = { onChange(f) }, label = { Text(f.label) })
+        }
+    }
+}
+
+@Composable
+private fun ImportBar(progress: ImportProgress?) {
+    if (progress == null) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Adding ${minOf(progress.done + 1, progress.total)} of ${progress.total} to the vault…", fontSize = 13.sp)
+        LinearProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun SelectionBar(count: Int, content: @Composable () -> Unit) {
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(if (count == 0) "Select items" else "$count selected", Modifier.weight(1f).padding(start = 8.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Empty(title: String, text: String, action: @Composable () -> Unit = {}) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(20.dp))
+        action()
+    }
+}
+
+/** Every photo and video on the phone, live from the system gallery. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
+    val phone = model.phone
+    val scope = rememberCoroutineScope()
+    var selecting by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(setOf<Long>()) }
+    var vaultMenu by remember { mutableStateOf(false) }
+
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        model.keepUnlockedForSystemUi = false
+        phone.refresh()
+    }
+    fun askPermission() {
+        model.keepUnlockedForSystemUi = true
+        permissions.launch(phone.permissions)
+    }
+    fun endSelection() {
+        selecting = false
+        selection = emptySet()
+    }
+    BackHandler(enabled = selecting) { endSelection() }
+
+    fun toVault(items: List<PhoneItem>, move: Boolean) {
+        scope.launch {
+            val copied = model.vault.import(items.map { it.uri })
+            endSelection()
+            when {
+                copied.isEmpty() -> system.toast("Couldn't copy to the vault")
+                move -> system.launch(phone.deleteRequest(copied))
+                else -> system.toast("Copied ${copied.size} to the vault")
+            }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Phone") },
+                navigationIcon = { IconButton(onClick = { model.lock() }) { Icon(Icons.Filled.Lock, "Lock now") } },
+                actions = {
+                    if (phone.access != PhotoAccess.None && phone.items.isNotEmpty()) {
+                        TextButton(onClick = { if (selecting) endSelection() else selecting = true }) {
+                            Text(if (selecting) "Done" else "Select")
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (selecting) {
+                val picked = phone.items.filter { it.id in selection }
+                SelectionBar(picked.size) {
+                    Box {
+                        IconButton(onClick = { vaultMenu = true }, enabled = picked.isNotEmpty()) { Icon(Icons.Filled.Lock, "Add to vault") }
+                        DropdownMenu(expanded = vaultMenu, onDismissRequest = { vaultMenu = false }) {
+                            DropdownMenuItem(text = { Text("Copy to vault") }, onClick = { vaultMenu = false; toVault(picked, move = false) })
+                            DropdownMenuItem(text = { Text("Move to vault (removes from phone)") }, onClick = { vaultMenu = false; toVault(picked, move = true) })
+                        }
+                    }
+                    IconButton(onClick = { system.share(picked.map { it.uri }, if (picked.all { it.isVideo }) "video/*" else if (picked.none { it.isVideo }) "image/*" else "*/*") },
+                        enabled = picked.isNotEmpty()) { Icon(Icons.Filled.Share, "Share") }
+                    IconButton(onClick = { system.launch(phone.favoriteRequest(picked.map { it.uri }, !picked.all { it.favorite })) },
+                        enabled = picked.isNotEmpty()) { Icon(Icons.Filled.FavoriteBorder, "Favorite") }
+                    IconButton(onClick = { system.launch(phone.deleteRequest(picked.map { it.uri })); endSelection() },
+                        enabled = picked.isNotEmpty()) { Icon(Icons.Filled.Delete, "Delete from phone") }
+                }
+            }
+        },
+        contentWindowInsets = WindowInsetsZero,
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            when (phone.access) {
+                PhotoAccess.None -> Empty(
+                    "See your phone's photos",
+                    "Allow access to browse every photo and video on this phone from inside Vault Gallery, behind your passcode.",
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Button(onClick = { askPermission() }) { Text("Allow access") }
+                        TextButton(onClick = { system.openAppSettings() }) { Text("Open app settings") }
+                    }
+                }
+                else -> {
+                    if (phone.access == PhotoAccess.Partial) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("You've allowed only some photos.", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { askPermission() }) { Text("Change") }
+                        }
+                    }
+                    FilterRow(phone.filter) { phone.changeFilter(it) }
+                    ImportBar(model.vault.importProgress)
+                    if (phone.loaded && phone.items.isEmpty()) {
+                        Empty("Nothing here", "No photos or videos match.")
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(100.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            contentPadding = PaddingValues(top = 6.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(phone.items.size, key = { phone.items[it].id }) { index ->
+                                val item = phone.items[index]
+                                Thumb(
+                                    key = "phone:${item.id}",
+                                    load = { phone.thumbnail(item) },
+                                    durationMs = if (item.isVideo) item.durationMs else null,
+                                    favorite = item.favorite,
+                                    selected = if (selecting) item.id in selection else null,
+                                    onClick = {
+                                        if (selecting) selection = selection.toggle(item.id) else open(index)
+                                    },
+                                    onLongClick = {
+                                        selecting = true
+                                        selection = selection + item.id
+                                    },
+                                )
+                            }
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Text("${phone.items.size} items", textAlign = TextAlign.Center, fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Photos and videos kept privately inside the app. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
+    val vault = model.vault
+    val scope = rememberCoroutineScope()
+    var filter by remember { mutableStateOf(MediaFilter.All) }
+    var selecting by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf(setOf<String>()) }
+    var addMenu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val visible = vault.items.filter { filter.matches(it) }
+
+    fun endSelection() {
+        selecting = false
+        selection = emptySet()
+    }
+    BackHandler(enabled = selecting) { endSelection() }
+
+    fun importUris(uris: List<android.net.Uri>) {
+        model.keepUnlockedForSystemUi = false
+        if (uris.isEmpty()) return
+        scope.launch {
+            val copied = vault.import(uris)
+            if (copied.size < uris.size) system.toast("${uris.size - copied.size} items couldn't be added")
+        }
+    }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { importUris(it) }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importUris(it) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Vault") },
+                navigationIcon = { IconButton(onClick = { model.lock() }) { Icon(Icons.Filled.Lock, "Lock now") } },
+                actions = {
+                    if (vault.items.isNotEmpty()) {
+                        TextButton(onClick = { if (selecting) endSelection() else selecting = true }) {
+                            Text(if (selecting) "Done" else "Select")
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, "Add") }
+                        DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                            DropdownMenuItem(text = { Text("From photo picker") }, onClick = {
+                                addMenu = false
+                                model.keepUnlockedForSystemUi = true
+                                pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                            })
+                            DropdownMenuItem(text = { Text("From files") }, onClick = {
+                                addMenu = false
+                                model.keepUnlockedForSystemUi = true
+                                pickFiles.launch(arrayOf("image/*", "video/*"))
+                            })
+                        }
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (selecting) {
+                val picked = vault.items.filter { it.id in selection }
+                SelectionBar(picked.size) {
+                    IconButton(onClick = {
+                        system.share(picked.map { vault.shareUri(it) }, if (picked.size == 1) vault.mimeType(picked[0]) else "*/*")
+                    }, enabled = picked.isNotEmpty()) { Icon(Icons.Filled.Share, "Share") }
+                    IconButton(onClick = {
+                        vault.setFavorite(selection, !picked.all { it.favorite })
+                    }, enabled = picked.isNotEmpty()) { Icon(Icons.Filled.FavoriteBorder, "Favorite") }
+                    TextButton(onClick = {
+                        scope.launch {
+                            val n = vault.saveToPhone(picked)
+                            system.toast("Saved $n to your phone's gallery")
+                            endSelection()
+                        }
+                    }, enabled = picked.isNotEmpty()) { Text("Save to phone") }
+                    IconButton(onClick = { confirmDelete = true }, enabled = picked.isNotEmpty()) {
+                        Icon(Icons.Filled.Delete, "Delete")
+                    }
+                }
+            }
+        },
+        contentWindowInsets = WindowInsetsZero,
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            ImportBar(vault.importProgress)
+            if (vault.items.isEmpty()) {
+                Empty(
+                    "Your vault is empty",
+                    "Photos and videos in the vault are kept only inside this app, behind your passcode. Hidden from your gallery, file manager and backups. Use the Phone tab to move photos in, or tap +.",
+                ) {
+                    OutlinedButton(onClick = {
+                        model.keepUnlockedForSystemUi = true
+                        pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    }) { Text("Add photos") }
+                }
+            } else {
+                FilterRow(filter) { filter = it }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(100.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    contentPadding = PaddingValues(top = 6.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(visible, key = { it.id }) { item ->
+                        Thumb(
+                            key = "vault:${item.id}",
+                            load = { vault.thumbnail(item) },
+                            durationMs = item.durationMs,
+                            favorite = item.favorite,
+                            selected = if (selecting) item.id in selection else null,
+                            onClick = {
+                                if (selecting) selection = selection.toggle(item.id)
+                                else open(vault.items.indexOf(item).coerceAtLeast(0))
+                            },
+                            onLongClick = {
+                                selecting = true
+                                selection = selection + item.id
+                            },
+                        )
+                    }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text("${visible.size} items", textAlign = TextAlign.Center, fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${selection.size} items from the vault?") },
+            text = { Text("They'll be permanently removed. This can't be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vault.delete(selection)
+                    confirmDelete = false
+                    endSelection()
+                }) { Text("Delete", color = Color(0xFFE5484D)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+fun MediaFilter.matches(item: VaultItem): Boolean = when (this) {
+    MediaFilter.All -> true
+    MediaFilter.Favorites -> item.favorite
+    MediaFilter.Videos -> item.isVideo
+}
+
+fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
+
+val WindowInsetsZero = androidx.compose.foundation.layout.WindowInsets(0)

@@ -1,0 +1,114 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/VaultGallery.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VaultGallery-apk
+          path: VaultGallery.apk
+
+  ios:
+    name: iOS IPA
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -E 'Xcode_[0-9.]+\.app$' | sort -t_ -k2 -V | tail -1)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project VaultGallery.xcodeproj \
+            -scheme VaultGallery \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/VaultGallery.app
+
+      - name: Show compile errors
+        if: failure()
+        working-directory: ios
+        run: grep -E "error:" build.log | sort -u | head -100 || true
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/VaultGallery.app Payload/
+          codesign --force --sign - Payload/VaultGallery.app
+          zip -qry "$GITHUB_WORKSPACE/VaultGallery.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/VaultGallery.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VaultGallery-ipa
+          path: VaultGallery.ipa
+
+  release:
+    name: Publish "latest" release
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="Vault Gallery (build ${{ github.run_number }})"
+          notes="Built from ${GITHUB_SHA::7} on ${GITHUB_REF_NAME}. VaultGallery.apk installs directly on Android 11 or later. VaultGallery.ipa is unsigned: install it with SideStore, AltStore, Sideloadly or similar."
+          if gh release view latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload latest VaultGallery.apk VaultGallery.ipa --clobber
+            gh release edit latest --title "$title" --notes "$notes"
+          else
+            gh release create latest VaultGallery.apk VaultGallery.ipa --target "$GITHUB_SHA" --title "$title" --notes "$notes"
+          fi

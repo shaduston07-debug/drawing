@@ -1,0 +1,47 @@
+# XcodeGen spec used by CI to build an .ipa from the same sources as VaultGallery.swiftpm.
+name: VaultGallery
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+targets:
+  VaultGallery:
+    type: application
+    platform: iOS
+    sources:
+      - path: VaultGallery.swiftpm/Sources
+      - path: Assets.xcassets
+    settings:
+      base:
+        PRODUCT_NAME: VaultGallery
+        PRODUCT_BUNDLE_IDENTIFIER: com.mangashaduston.vaultgallery
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Vault Gallery
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        NSPhotoLibraryUsageDescription: Lets Vault Gallery show the photos and videos on your phone, behind your passcode.
+        NSPhotoLibraryAddUsageDescription: Lets you save photos from your vault back to your photo library when you choose to.
+        # Ask once for full access rather than showing iOS's limited-library prompt on every launch.
+        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
