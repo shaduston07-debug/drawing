@@ -19,7 +19,7 @@ struct PhoneLibraryView: View {
         NavigationStack {
             content
                 .navigationTitle("Phone")
-                .toolbar { toolbar }
+                .toolbar { toolbarItems }
                 .overlay(alignment: .bottom) {
                     if let progress = store.importProgress { ImportBanner(progress: progress) }
                 }
@@ -144,7 +144,7 @@ struct PhoneLibraryView: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { LockNowButton() }
         if library.canRead && library.count > 0 {
             ToolbarItem(placement: .topBarTrailing) {
@@ -234,7 +234,7 @@ struct PhoneViewer: View {
             .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
             .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
             .statusBarHidden(chromeHidden)
-            .toolbar { toolbar }
+            .toolbar { toolbarItems }
             .onChange(of: library.count) { _, count in
                 if count == 0 { dismiss() } else if index >= count { index = count - 1 }
             }
@@ -261,7 +261,7 @@ struct PhoneViewer: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button("Done") { dismiss() }
         }

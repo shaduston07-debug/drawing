@@ -30,6 +30,7 @@ final class LockManager {
     static let freeAttempts = 5
 
     init() {
+        let defaults = UserDefaults.standard
         // Keychain items survive deleting the app, but the photos don't.
         // On a fresh install, drop any old passcode so the new install starts clean.
         if !defaults.bool(forKey: Keys.launched) {

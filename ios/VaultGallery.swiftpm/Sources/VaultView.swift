@@ -34,7 +34,7 @@ struct VaultView: View {
         NavigationStack {
             content
                 .navigationTitle("Vault")
-                .toolbar { toolbar }
+                .toolbar { toolbarItems }
                 .overlay(alignment: .bottom) {
                     if let progress = store.importProgress { ImportBanner(progress: progress) }
                 }
@@ -131,7 +131,7 @@ struct VaultView: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { LockNowButton() }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if !store.items.isEmpty {
@@ -206,7 +206,7 @@ struct VaultViewer: View {
             .toolbarBackground(.visible, for: .navigationBar, .bottomBar)
             .toolbar(chromeHidden ? .hidden : .visible, for: .navigationBar, .bottomBar)
             .statusBarHidden(chromeHidden)
-            .toolbar { toolbar }
+            .toolbar { toolbarItems }
             .confirmationDialog("Delete from the vault?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { deleteCurrent() }
             } message: {
@@ -230,7 +230,7 @@ struct VaultViewer: View {
     }
 
     @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
+    private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
             Button("Done") { dismiss() }
         }
