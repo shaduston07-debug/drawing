@@ -19,6 +19,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val passcode = PasscodeStore(app)
     val vault = VaultStore(app)
     val phone = PhoneLibrary(app)
+    val zipper = Zipper(app)
 
     var phase by mutableStateOf(if (passcode.hasPasscode) Phase.Locked else Phase.Setup)
         private set
@@ -74,7 +75,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun lock() {
-        if (phase == Phase.Unlocked) phase = Phase.Locked
+        if (phase == Phase.Unlocked) {
+            phase = Phase.Locked
+            zipper.discard()
+        }
     }
 
     fun onBackground() {

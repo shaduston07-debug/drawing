@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.launch
 
 enum class Source { Phone, Vault }
 
@@ -102,6 +103,8 @@ fun MainScreen(model: AppViewModel) {
         return
     }
 
+    ZipReadyDialog(model, system)
+
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -132,4 +135,42 @@ fun MainScreen(model: AppViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun ZipReadyDialog(model: AppViewModel, system: SystemUi) {
+    val zipper = model.zipper
+    val file = zipper.ready ?: return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.length())
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { zipper.discard() },
+        title = { Text("Zip ready") },
+        text = {
+            Text(buildString {
+                append("${file.name} ($size)")
+                if (zipper.skipped > 0) append("\n\n${zipper.skipped} items couldn't be read and were left out.")
+                append("\n\nSaving it to Downloads puts a copy outside the vault, where other apps can see it.")
+            })
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                scope.launch {
+                    val ok = zipper.saveToDownloads(file)
+                    system.toast(if (ok) "Saved to Downloads" else "Couldn't save the zip")
+                    zipper.discard()
+                }
+            }) { Text("Save to Downloads") }
+        },
+        dismissButton = {
+            androidx.compose.foundation.layout.Row {
+                androidx.compose.material3.TextButton(onClick = { zipper.discard() }) { Text("Cancel") }
+                androidx.compose.material3.TextButton(onClick = {
+                    system.share(listOf(zipper.shareUri(file)), "application/zip")
+                    // Keep the file: the app you share to reads it after this dialog closes.
+                    zipper.ready = null
+                }) { Text("Share") }
+            }
+        },
+    )
 }

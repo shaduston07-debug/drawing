@@ -70,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -137,6 +138,30 @@ private fun ImportBar(progress: ImportProgress?) {
 }
 
 @Composable
+private fun ZipBar(progress: ImportProgress?) {
+    if (progress == null) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Text("Zipping ${minOf(progress.done + 1, progress.total)} of ${progress.total}…", fontSize = 13.sp)
+        LinearProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** Packs the selected items into one .zip. The finished zip is offered in [ZipReadyDialog]. */
+@Composable
+private fun ZipButton(model: AppViewModel, enabled: Boolean, sources: () -> List<ZipSource>) {
+    IconButton(
+        // The view model's scope, so tapping Done mid-zip doesn't cancel it.
+        onClick = {
+            val list = sources()
+            model.viewModelScope.launch { model.zipper.make(list) }
+        },
+        enabled = enabled && !model.zipper.busy,
+    ) {
+        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_zip), "Make a zip")
+    }
+}
+
+@Composable
 private fun SelectionBar(count: Int, content: @Composable () -> Unit) {
     Surface(tonalElevation = 3.dp) {
         Row(
@@ -168,6 +193,7 @@ private fun Empty(title: String, text: String, action: @Composable () -> Unit = 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val phone = model.phone
     val scope = rememberCoroutineScope()
     var selecting by remember { mutableStateOf(false) }
@@ -229,6 +255,7 @@ fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                         enabled = picked.isNotEmpty()) { Icon(Icons.Filled.Share, "Share") }
                     IconButton(onClick = { system.launch(phone.favoriteRequest(picked.map { it.uri }, !picked.all { it.favorite })) },
                         enabled = picked.isNotEmpty()) { Icon(Icons.Filled.FavoriteBorder, "Favorite") }
+                    ZipButton(model, picked.isNotEmpty()) { Zipper.phoneSources(context, picked) }
                     IconButton(onClick = { system.launch(phone.deleteRequest(picked.map { it.uri })); endSelection() },
                         enabled = picked.isNotEmpty()) { Icon(Icons.Filled.Delete, "Delete from phone") }
                 }
@@ -256,6 +283,7 @@ fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                     }
                     FilterRow(phone.filter) { phone.changeFilter(it) }
                     ImportBar(model.vault.importProgress)
+                    ZipBar(model.zipper.progress)
                     if (phone.loaded && phone.items.isEmpty()) {
                         Empty("Nothing here", "No photos or videos match.")
                     } else {
@@ -373,6 +401,7 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                             endSelection()
                         }
                     }, enabled = picked.isNotEmpty()) { Text("Save to phone") }
+                    ZipButton(model, picked.isNotEmpty()) { Zipper.vaultSources(vault, picked) }
                     IconButton(onClick = { confirmDelete = true }, enabled = picked.isNotEmpty()) {
                         Icon(Icons.Filled.Delete, "Delete")
                     }
@@ -383,6 +412,7 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             ImportBar(vault.importProgress)
+            ZipBar(model.zipper.progress)
             if (vault.items.isEmpty()) {
                 Empty(
                     "Your vault is empty",
