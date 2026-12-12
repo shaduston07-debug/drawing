@@ -233,6 +233,12 @@ fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                 navigationIcon = { IconButton(onClick = { model.lock() }) { Icon(Icons.Filled.Lock, "Lock now") } },
                 actions = {
                     if (phone.access != PhotoAccess.None && phone.items.isNotEmpty()) {
+                        if (selecting) {
+                            val allSelected = phone.items.all { it.id in selection }
+                            TextButton(onClick = {
+                                selection = if (allSelected) emptySet() else phone.items.mapTo(HashSet()) { it.id }
+                            }) { Text(if (allSelected) "Deselect all" else "Select all") }
+                        }
                         TextButton(onClick = { if (selecting) endSelection() else selecting = true }) {
                             Text(if (selecting) "Done" else "Select")
                         }
@@ -362,6 +368,12 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                 navigationIcon = { IconButton(onClick = { model.lock() }) { Icon(Icons.Filled.Lock, "Lock now") } },
                 actions = {
                     if (vault.items.isNotEmpty()) {
+                        if (selecting && visible.isNotEmpty()) {
+                            val allSelected = visible.all { it.id in selection }
+                            TextButton(onClick = {
+                                selection = if (allSelected) emptySet() else visible.mapTo(HashSet()) { it.id }
+                            }) { Text(if (allSelected) "Deselect all" else "Select all") }
+                        }
                         TextButton(onClick = { if (selecting) endSelection() else selecting = true }) {
                             Text(if (selecting) "Done" else "Select")
                         }

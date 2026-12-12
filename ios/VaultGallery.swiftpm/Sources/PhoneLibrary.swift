@@ -41,6 +41,13 @@ final class PhoneLibrary {
         return i == NSNotFound ? nil : i
     }
 
+    /// Every asset under the current filter, keyed by local identifier.
+    func allAssetsByID() -> [String: PHAsset] {
+        var all: [String: PHAsset] = [:]
+        assets?.enumerateObjects { asset, _, _ in all[asset.localIdentifier] = asset }
+        return all
+    }
+
     func requestAccess() async {
         status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         if canRead { start() }

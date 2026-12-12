@@ -147,7 +147,13 @@ struct PhoneLibraryView: View {
     private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { LockNowButton() }
         if library.canRead && library.count > 0 {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if selecting {
+                    let allSelected = selection.count == library.count
+                    Button(allSelected ? "Deselect All" : "Select All") {
+                        selection = allSelected ? [:] : library.allAssetsByID()
+                    }
+                }
                 Button(selecting ? "Done" : "Select") {
                     selecting.toggle()
                     selection = [:]

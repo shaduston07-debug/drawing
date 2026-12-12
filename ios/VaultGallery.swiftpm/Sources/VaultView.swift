@@ -134,6 +134,12 @@ struct VaultView: View {
     private var toolbarItems: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { LockNowButton() }
         ToolbarItemGroup(placement: .topBarTrailing) {
+            if selecting && !visible.isEmpty {
+                let allSelected = visible.allSatisfy { selection.contains($0.id) }
+                Button(allSelected ? "Deselect All" : "Select All") {
+                    selection = allSelected ? [] : Set(visible.map(\.id))
+                }
+            }
             if !store.items.isEmpty {
                 Button(selecting ? "Done" : "Select") {
                     selecting.toggle()
