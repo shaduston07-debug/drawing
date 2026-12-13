@@ -21,10 +21,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /** One file to put in a zip: a name inside the archive and a way to read it. */
-class ZipSource(val name: String, val dateMs: Long, val open: () -> InputStream?)
+class ZipSource(val name: String, val dateMs: Long, val isVideo: Boolean, val open: () -> InputStream?)
 
 /** A finished zip in the phone's Downloads folder. */
-data class SavedZip(val uri: Uri, val name: String, val bytes: Long, val skipped: Int)
+data class SavedZip(val uri: Uri, val name: String, val bytes: Long, val skipped: Int, val savedBytes: Long, val shrunkPhotos: Int)
 
 /**
  * Packs selected photos and videos into one .zip, written straight into the phone's Downloads
@@ -60,6 +60,8 @@ class Zipper(private val context: Context) {
                 resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
             }.getOrNull() ?: return@withContext null
             var skipped = 0
+            var shrunk = 0
+            var saved = 0L
             val ok = runCatching {
                 val out = resolver.openOutputStream(uri) ?: error("can't write")
                 val used = HashSet<String>()
@@ -70,13 +72,25 @@ class Zipper(private val context: Context) {
                         val input = runCatching { source.open() }.getOrNull()
                         if (input == null) {
                             skipped++
-                        } else {
+                        } else if (source.isVideo) {
+                            // Videos go in exactly as they are.
                             input.use {
-                                val entry = ZipEntry(uniqueName(source.name, used))
-                                entry.time = source.dateMs
-                                zip.putNextEntry(entry)
+                                zip.putNextEntry(ZipEntry(uniqueName(source.name, used)).apply { time = source.dateMs })
                                 it.copyTo(zip)
                                 zip.closeEntry()
+                            }
+                        } else {
+                            // Photos are made smaller when that saves space; otherwise kept as they are.
+                            val original = input.use { it.readBytes() }
+                            val ext = source.name.substringAfterLast('.', "")
+                            val smaller = PhotoShrinker.shrink(original, ext, context.cacheDir)
+                            val name = if (smaller != null) source.name.substringBeforeLast('.') + ".jpg" else source.name
+                            zip.putNextEntry(ZipEntry(uniqueName(name, used)).apply { time = source.dateMs })
+                            zip.write(smaller ?: original)
+                            zip.closeEntry()
+                            if (smaller != null) {
+                                shrunk++
+                                saved += original.size - smaller.size
                             }
                         }
                         withContext(Dispatchers.Main) { progress = ImportProgress(index + 1, sources.size) }
@@ -96,7 +110,7 @@ class Zipper(private val context: Context) {
                 resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE), null, null, null)
                     ?.use { c -> if (c.moveToFirst()) { name = c.getString(0) ?: name; bytes = c.getLong(1) } }
             }
-            SavedZip(uri, name, bytes, skipped)
+            SavedZip(uri, name, bytes, skipped, saved, shrunk)
         }
         progress = null
         failed = result == null
@@ -132,12 +146,12 @@ class Zipper(private val context: Context) {
                 context.contentResolver.query(item.uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
             }.getOrNull() ?: fallbackName(item.isVideo, item.dateMs, if (item.isVideo) "mp4" else "jpg")
-            ZipSource(name, item.dateMs) { context.contentResolver.openInputStream(item.uri) }
+            ZipSource(name, item.dateMs, item.isVideo) { context.contentResolver.openInputStream(item.uri) }
         }
 
         fun vaultSources(vault: VaultStore, items: List<VaultItem>): List<ZipSource> = items.map { item ->
             val ext = item.fileName.substringAfterLast('.', "jpg")
-            ZipSource(item.originalName ?: fallbackName(item.isVideo, item.addedAt, ext), item.addedAt) { vault.file(item).inputStream() }
+            ZipSource(item.originalName ?: fallbackName(item.isVideo, item.addedAt, ext), item.addedAt, item.isVideo) { vault.file(item).inputStream() }
         }
     }
 }

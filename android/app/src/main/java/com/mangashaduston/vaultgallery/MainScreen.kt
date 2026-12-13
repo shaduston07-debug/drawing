@@ -181,13 +181,18 @@ private fun ZipReadyDialog(model: AppViewModel, system: SystemUi) {
         return
     }
     val zip = zipper.ready ?: return
-    val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, zip.bytes)
+    val context = LocalContext.current
+    val size = android.text.format.Formatter.formatShortFileSize(context, zip.bytes)
     androidx.compose.material3.AlertDialog(
         onDismissRequest = { zipper.dismiss() },
         title = { Text("Saved to Downloads") },
         text = {
             Text(buildString {
                 append("${zip.name} ($size) is in your phone's Downloads folder. You can share or email it from there any time.")
+                if (zip.shrunkPhotos > 0) {
+                    val saved = android.text.format.Formatter.formatShortFileSize(context, zip.savedBytes)
+                    append("\n\n${zip.shrunkPhotos} photos were made smaller (saving $saved). Videos are kept as they are.")
+                }
                 if (zip.skipped > 0) append("\n\n${zip.skipped} items couldn't be read and were left out.")
                 if (zip.bytes > 25L * 1024 * 1024) {
                     append("\n\nIt's bigger than 25 MB, the limit for most email. Share it to Google Drive or another cloud app instead.")
