@@ -5,10 +5,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,7 +73,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Thumb(
     key: String,
@@ -82,7 +81,6 @@ fun Thumb(
     favorite: Boolean,
     selected: Boolean?,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
 ) {
     val image by produceState<ImageBitmap?>(ImageCache.get(key)?.asImageBitmap(), key) {
         if (value == null) value = load()?.also { ImageCache.put(key, it) }?.asImageBitmap()
@@ -90,7 +88,7 @@ fun Thumb(
     Box(
         Modifier.aspectRatio(1f)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .clickable(onClick = onClick)
     ) {
         image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (favorite) {
@@ -293,12 +291,20 @@ fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                     if (phone.loaded && phone.items.isEmpty()) {
                         Empty("Nothing here", "No photos or videos match.")
                     } else {
+                        val gridState = rememberLazyGridState()
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(100.dp),
+                            state = gridState,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                             contentPadding = PaddingValues(top = 6.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().dragToSelect(
+                                state = gridState,
+                                keys = phone.items.map { it.id },
+                                selection = selection,
+                                onSelectionChange = { selection = it },
+                                onStart = { selecting = true },
+                            ),
                         ) {
                             items(phone.items.size, key = { phone.items[it].id }) { index ->
                                 val item = phone.items[index]
@@ -310,10 +316,6 @@ fun PhoneScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                                     selected = if (selecting) item.id in selection else null,
                                     onClick = {
                                         if (selecting) selection = selection.toggle(item.id) else open(index)
-                                    },
-                                    onLongClick = {
-                                        selecting = true
-                                        selection = selection + item.id
                                     },
                                 )
                             }
@@ -437,12 +439,20 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                 }
             } else {
                 FilterRow(filter) { filter = it }
+                val gridState = rememberLazyGridState()
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(100.dp),
+                    state = gridState,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = PaddingValues(top = 6.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().dragToSelect(
+                        state = gridState,
+                        keys = visible.map { it.id },
+                        selection = selection,
+                        onSelectionChange = { selection = it },
+                        onStart = { selecting = true },
+                    ),
                 ) {
                     items(visible, key = { it.id }) { item ->
                         Thumb(
@@ -454,10 +464,6 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                             onClick = {
                                 if (selecting) selection = selection.toggle(item.id)
                                 else open(vault.items.indexOf(item).coerceAtLeast(0))
-                            },
-                            onLongClick = {
-                                selecting = true
-                                selection = selection + item.id
                             },
                         )
                     }
