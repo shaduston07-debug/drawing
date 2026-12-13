@@ -137,7 +137,7 @@ class Zipper(private val context: Context) {
 
         fun vaultSources(vault: VaultStore, items: List<VaultItem>): List<ZipSource> = items.map { item ->
             val ext = item.fileName.substringAfterLast('.', "jpg")
-            ZipSource(fallbackName(item.isVideo, item.addedAt, ext), item.addedAt) { vault.file(item).inputStream() }
+            ZipSource(item.originalName ?: fallbackName(item.isVideo, item.addedAt, ext), item.addedAt) { vault.file(item).inputStream() }
         }
     }
 }

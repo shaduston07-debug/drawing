@@ -1,11 +1,14 @@
 package com.mangashaduston.vaultgallery
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +25,7 @@ class MainActivity : ComponentActivity() {
         // Keeps the vault out of screenshots, screen recordings and the recent-apps preview.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
+        if (savedInstanceState == null) takeZips(intent)
         setContent {
             VaultTheme {
                 Crossfade(targetState = model.phase, label = "lock") { phase ->
@@ -33,6 +37,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeZips(intent)
+    }
+
+    /** "Open with" or "Share to" Vault Gallery on a .zip: import it once the vault is unlocked. */
+    private fun takeZips(intent: Intent?) {
+        val uris = when (intent?.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) model.pendingZips = model.pendingZips + uris
     }
 
     override fun onStart() {

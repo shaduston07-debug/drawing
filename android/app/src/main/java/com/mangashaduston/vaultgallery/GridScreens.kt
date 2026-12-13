@@ -130,8 +130,14 @@ private fun FilterRow(current: MediaFilter, onChange: (MediaFilter) -> Unit) {
 private fun ImportBar(progress: ImportProgress?) {
     if (progress == null) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text("Adding ${minOf(progress.done + 1, progress.total)} of ${progress.total} to the vault…", fontSize = 13.sp)
-        LinearProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
+        if (progress.total < 0) {
+            // Unzipping: the number of photos isn't known until the end.
+            Text("Unzipping into the vault… ${progress.done} added", fontSize = 13.sp)
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        } else {
+            Text("Adding ${minOf(progress.done + 1, progress.total)} of ${progress.total} to the vault…", fontSize = 13.sp)
+            LinearProgressIndicator(progress = { progress.done.toFloat() / progress.total }, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
@@ -362,6 +368,10 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
     }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { importUris(it) }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { importUris(it) }
+    val pickZips = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        model.keepUnlockedForSystemUi = false
+        model.importZips(uris)
+    }
 
     Scaffold(
         topBar = {
@@ -392,6 +402,11 @@ fun VaultScreen(model: AppViewModel, system: SystemUi, open: (Int) -> Unit) {
                                 addMenu = false
                                 model.keepUnlockedForSystemUi = true
                                 pickFiles.launch(arrayOf("image/*", "video/*"))
+                            })
+                            DropdownMenuItem(text = { Text("From zip file") }, onClick = {
+                                addMenu = false
+                                model.keepUnlockedForSystemUi = true
+                                pickZips.launch(ZIP_MIME_TYPES)
                             })
                         }
                     }
@@ -501,5 +516,8 @@ fun MediaFilter.matches(item: VaultItem): Boolean = when (this) {
 }
 
 fun <T> Set<T>.toggle(value: T): Set<T> = if (value in this) this - value else this + value
+
+/** Zip files are labelled in several ways depending on where they came from. */
+val ZIP_MIME_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream")
 
 val WindowInsetsZero = androidx.compose.foundation.layout.WindowInsets(0)

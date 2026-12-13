@@ -22,6 +22,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +78,7 @@ class SystemUi(
         )
     }
 
-    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 }
 
 @Composable
@@ -96,6 +97,27 @@ fun MainScreen(model: AppViewModel) {
     }
     val system = remember(model) {
         SystemUi(model, context, { senderLauncher.launch(it) }, { activityLauncher.launch(it) })
+    }
+
+    // A zip opened from another app is imported as soon as the vault is unlocked.
+    LaunchedEffect(model.pendingZips) {
+        val uris = model.pendingZips
+        if (uris.isNotEmpty()) {
+            model.pendingZips = emptyList()
+            viewer = null
+            tab = 1
+            model.importZips(uris)
+        }
+    }
+    LaunchedEffect(model.zipImportResult) {
+        val r = model.zipImportResult ?: return@LaunchedEffect
+        model.zipImportResult = null
+        system.toast(buildString {
+            append(when (r.added) { 0 -> "No photos or videos were added"; 1 -> "Added 1 item from the zip"; else -> "Added ${r.added} items from the zip" })
+            if (r.skipped > 0) append(". ${r.skipped} other files were left out")
+            if (r.failedZips > 0) append(". ${r.failedZips} zip${if (r.failedZips == 1) "" else "s"} couldn't be opened")
+            if (r.outOfSpace) append(". Stopped: your phone is almost out of space")
+        })
     }
 
     if (changingPasscode) {

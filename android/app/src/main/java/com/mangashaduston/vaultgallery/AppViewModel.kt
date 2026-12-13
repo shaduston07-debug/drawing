@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 import kotlin.math.pow
@@ -36,6 +38,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var keepUnlockedForSystemUi = false
 
     private var backgroundedAt: Long? = null
+
+    /** Zips opened from another app, waiting until the vault is unlocked. */
+    var pendingZips by mutableStateOf<List<android.net.Uri>>(emptyList())
+    /** The last zip import's outcome, shown once by the main screen. */
+    var zipImportResult by mutableStateOf<ZipImportResult?>(null)
+
+    fun importZips(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch { zipImportResult = vault.importZips(uris) }
+    }
 
     fun lockoutRemainingMillis(now: Long = System.currentTimeMillis()): Long =
         (lockedUntil - now).coerceAtLeast(0)

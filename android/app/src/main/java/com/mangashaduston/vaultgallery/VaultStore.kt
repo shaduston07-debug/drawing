@@ -29,6 +29,8 @@ data class VaultItem(
     val addedAt: Long,
     val favorite: Boolean,
     val durationMs: Long?,
+    /** The file's name before it came into the vault, e.g. from a zip. */
+    val originalName: String? = null,
 )
 
 data class ImportProgress(val done: Int, val total: Int)
@@ -38,6 +40,11 @@ data class ImportProgress(val done: Int, val total: Int)
  * the file manager and backups can't see them.
  */
 class VaultStore(private val context: Context) {
+    companion object {
+        /** Imports stop if free space would drop below this. */
+        const val MIN_FREE_BYTES = 200L * 1024 * 1024
+    }
+
     private val root = File(context.filesDir, "vault")
     private val mediaDir = File(root, "media")
     private val thumbDir = File(root, "thumbs")
@@ -122,6 +129,77 @@ class VaultStore(private val context: Context) {
         if (thumb.exists()) android.graphics.BitmapFactory.decodeFile(thumb.absolutePath) else makeThumbnail(item)
     }
 
+    /** Unpacks the photos and videos in each zip straight into the vault. */
+    suspend fun importZips(uris: List<Uri>): ZipImportResult {
+        importProgress = ImportProgress(0, -1)
+        var failed = 0
+        var outOfSpace = false
+        // The importer runs on a background thread; the list on screen is updated on the main one.
+        val importer = ZipImporter(context) { name, isVideo, ext, open ->
+            val item = saveEntry(name, isVideo, ext, open)
+            if (item != null) {
+                withContext(Dispatchers.Main) {
+                    items.add(0, item)
+                    importProgress = ImportProgress(importProgress?.done?.plus(1) ?: 1, -1)
+                }
+            }
+            item != null
+        }
+        for (uri in uris) {
+            try {
+                withContext(Dispatchers.IO) { importer.import(uri) }
+            } catch (e: ZipImporter.OutOfSpace) {
+                outOfSpace = true
+                break
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                failed++
+            }
+        }
+        importProgress = null
+        save()
+        return ZipImportResult(importer.added, importer.skipped, failed, outOfSpace)
+    }
+
+    private fun saveEntry(name: String, isVideo: Boolean, ext: String, open: () -> java.io.InputStream): VaultItem? {
+        val id = UUID.randomUUID().toString()
+        val fileName = "$id.$ext"
+        val dest = File(mediaDir, fileName)
+        try {
+            open().use { input ->
+                dest.outputStream().use { out ->
+                    val buffer = ByteArray(256 * 1024)
+                    var sinceCheck = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        sinceCheck += n
+                        // Stop before the phone runs out of space (this also stops oversized zips).
+                        if (sinceCheck > 32L * 1024 * 1024) {
+                            sinceCheck = 0
+                            if (mediaDir.usableSpace < MIN_FREE_BYTES) throw ZipImporter.OutOfSpace()
+                        }
+                    }
+                }
+            }
+        } catch (e: ZipImporter.OutOfSpace) {
+            dest.delete()
+            throw e
+        } catch (e: Exception) {
+            dest.delete()
+            return null
+        }
+        if (dest.length() == 0L) {
+            dest.delete()
+            return null
+        }
+        val item = VaultItem(id, fileName, isVideo, System.currentTimeMillis(), false,
+            if (isVideo) videoDuration(dest) else null, originalName = name)
+        makeThumbnail(item)
+        return item
+    }
+
     fun setFavorite(ids: Set<String>, value: Boolean) {
         for (i in items.indices) {
             if (items[i].id in ids) items[i] = items[i].copy(favorite = value)
@@ -190,6 +268,7 @@ class VaultStore(private val context: Context) {
                     addedAt = o.getLong("addedAt"),
                     favorite = o.optBoolean("favorite"),
                     durationMs = if (o.has("durationMs")) o.getLong("durationMs") else null,
+                    originalName = o.optString("originalName").ifEmpty { null },
                 )
             }
         }
@@ -205,6 +284,7 @@ class VaultStore(private val context: Context) {
                 put("addedAt", item.addedAt)
                 put("favorite", item.favorite)
                 item.durationMs?.let { put("durationMs", it) }
+                item.originalName?.let { put("originalName", it) }
             })
         }
         val tmp = File(root, "index.json.tmp")
