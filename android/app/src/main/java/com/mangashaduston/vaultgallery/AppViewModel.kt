@@ -44,6 +44,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The last zip import's outcome, shown once by the main screen. */
     var zipImportResult by mutableStateOf<ZipImportResult?>(null)
 
+    /** Builds the list off the main thread (it can be thousands of items), then zips it. */
+    fun startZip(sources: () -> List<ZipSource>) {
+        if (zipper.busy) return
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.Default) { sources() }
+            zipper.make(list)
+        }
+    }
+
     fun importZips(uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch { zipImportResult = vault.importZips(uris) }

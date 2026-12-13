@@ -153,11 +153,27 @@ private fun ZipBar(progress: ImportProgress?) {
 /** Packs the selected items into one .zip. The finished zip is offered in [ZipReadyDialog]. */
 @Composable
 private fun ZipButton(model: AppViewModel, enabled: Boolean, sources: () -> List<ZipSource>) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = context.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    // Ask once (Android 13+) to show zip progress as a notification; zipping works either way.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        model.keepUnlockedForSystemUi = false
+        model.startZip(sources)
+    }
     IconButton(
-        // The view model's scope, so tapping Done mid-zip doesn't cancel it.
+        // Runs in the view model's scope, so tapping Done mid-zip doesn't cancel it.
         onClick = {
-            val list = sources()
-            model.viewModelScope.launch { model.zipper.make(list) }
+            val needsAsking = android.os.Build.VERSION.SDK_INT >= 33 &&
+                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                !prefs.getBoolean("askedNotifications", false)
+            if (needsAsking) {
+                prefs.edit().putBoolean("askedNotifications", true).apply()
+                model.keepUnlockedForSystemUi = true
+                askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                model.startZip(sources)
+            }
         },
         enabled = enabled && !model.zipper.busy,
     ) {

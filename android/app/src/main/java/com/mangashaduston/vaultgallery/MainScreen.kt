@@ -66,6 +66,13 @@ class SystemUi(
         activityLauncher(Intent.createChooser(send, null))
     }
 
+    fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            .putExtra(Intent.EXTRA_SUBJECT, "Vault Gallery crash report")
+        model.keepUnlockedForSystemUi = true
+        activityLauncher(Intent.createChooser(send, null))
+    }
+
     fun openDownloads() {
         model.keepUnlockedForSystemUi = true
         activityLauncher(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
@@ -135,6 +142,7 @@ fun MainScreen(model: AppViewModel) {
     }
 
     ZipReadyDialog(model, system)
+    CrashReportDialog(system)
 
     Scaffold(
         bottomBar = {
@@ -171,11 +179,17 @@ fun MainScreen(model: AppViewModel) {
 @Composable
 private fun ZipReadyDialog(model: AppViewModel, system: SystemUi) {
     val zipper = model.zipper
-    if (zipper.failed) {
+    zipper.failure?.let { failure ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { zipper.dismiss() },
             title = { Text("Couldn't make the zip") },
-            text = { Text("Check that your phone has enough free space, then try again.") },
+            text = {
+                Text(when (failure) {
+                    ZipFailure.OutOfSpace -> "Your phone is running out of storage, so the zip was stopped and removed. Free up space, or zip fewer items at a time."
+                    ZipFailure.NothingReadable -> "None of the selected items could be read."
+                    ZipFailure.CantWrite -> "The zip couldn't be saved to Downloads. Check that your phone has free space, then try again."
+                })
+            },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { zipper.dismiss() }) { Text("OK") } },
         )
         return
@@ -214,6 +228,29 @@ private fun ZipReadyDialog(model: AppViewModel, system: SystemUi) {
                 }) { Text("Open Downloads") }
                 androidx.compose.material3.TextButton(onClick = { zipper.dismiss() }) { Text("Done") }
             }
+        },
+    )
+}
+
+/** Shown once after a crash, so the report can be sent to whoever is fixing the app. */
+@Composable
+private fun CrashReportDialog(system: SystemUi) {
+    val context = LocalContext.current
+    var report by remember { mutableStateOf(CrashLog.read(context)) }
+    val text = report ?: return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { CrashLog.clear(context); report = null },
+        title = { Text("Vault Gallery stopped last time") },
+        text = { Text("A crash report was saved. It contains only technical details: no photos, file names or passcode. Sharing it helps get the problem fixed.") },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                system.shareText(text)
+                CrashLog.clear(context)
+                report = null
+            }) { Text("Share report") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { CrashLog.clear(context); report = null }) { Text("Dismiss") }
         },
     )
 }

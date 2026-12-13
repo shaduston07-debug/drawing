@@ -9,6 +9,12 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Keep making a zip with the screen off; its progress shows as a notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -47,6 +53,11 @@
                 <data android:mimeType="application/x-zip" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".ZipService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- Lets the share sheet read vault files you choose to share. -->
         <provider

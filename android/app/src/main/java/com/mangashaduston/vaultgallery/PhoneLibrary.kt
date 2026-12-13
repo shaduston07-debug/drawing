@@ -32,6 +32,9 @@ data class PhoneItem(
     val dateMs: Long,
     val durationMs: Long,
     val favorite: Boolean,
+    /** The file's name, e.g. IMG_20250714_182205.jpg. */
+    val name: String = "",
+    val sizeBytes: Long = 0,
 )
 
 enum class MediaFilter(val label: String) { All("All"), Favorites("Favorites"), Videos("Videos") }
@@ -126,6 +129,8 @@ class PhoneLibrary(private val context: Context) {
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.IS_FAVORITE,
+            MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.SIZE,
         )
         val result = ArrayList<PhoneItem>()
         context.contentResolver.query(
@@ -139,6 +144,8 @@ class PhoneLibrary(private val context: Context) {
             val addedCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
             val durCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DURATION)
             val favCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.IS_FAVORITE)
+            val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+            val sizeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
             while (c.moveToNext()) {
                 val id = c.getLong(idCol)
                 val isVideo = c.getInt(typeCol) == video
@@ -151,6 +158,8 @@ class PhoneLibrary(private val context: Context) {
                     dateMs = if (taken > 0) taken else c.getLong(addedCol) * 1000,
                     durationMs = c.getLong(durCol),
                     favorite = c.getInt(favCol) == 1,
+                    name = c.getString(nameCol).orEmpty(),
+                    sizeBytes = c.getLong(sizeCol),
                 )
             }
         }
