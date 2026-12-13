@@ -56,9 +56,18 @@ class SystemUi(
             Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
         }
         send.type = mime
+        // Attach the files as ClipData too: some apps (Gmail among them) only get read access this way.
+        val clip = android.content.ClipData.newRawUri(null, uris[0])
+        uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
+        send.clipData = clip
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         model.keepUnlockedForSystemUi = true
         activityLauncher(Intent.createChooser(send, null))
+    }
+
+    fun openDownloads() {
+        model.keepUnlockedForSystemUi = true
+        activityLauncher(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS))
     }
 
     fun openAppSettings() {
@@ -140,36 +149,43 @@ fun MainScreen(model: AppViewModel) {
 @Composable
 private fun ZipReadyDialog(model: AppViewModel, system: SystemUi) {
     val zipper = model.zipper
-    val file = zipper.ready ?: return
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, file.length())
+    if (zipper.failed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { zipper.dismiss() },
+            title = { Text("Couldn't make the zip") },
+            text = { Text("Check that your phone has enough free space, then try again.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { zipper.dismiss() }) { Text("OK") } },
+        )
+        return
+    }
+    val zip = zipper.ready ?: return
+    val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, zip.bytes)
     androidx.compose.material3.AlertDialog(
-        onDismissRequest = { zipper.discard() },
-        title = { Text("Zip ready") },
+        onDismissRequest = { zipper.dismiss() },
+        title = { Text("Saved to Downloads") },
         text = {
             Text(buildString {
-                append("${file.name} ($size)")
-                if (zipper.skipped > 0) append("\n\n${zipper.skipped} items couldn't be read and were left out.")
-                append("\n\nSaving it to Downloads puts a copy outside the vault, where other apps can see it.")
+                append("${zip.name} ($size) is in your phone's Downloads folder. You can share or email it from there any time.")
+                if (zip.skipped > 0) append("\n\n${zip.skipped} items couldn't be read and were left out.")
+                if (zip.bytes > 25L * 1024 * 1024) {
+                    append("\n\nIt's bigger than 25 MB, the limit for most email. Share it to Google Drive or another cloud app instead.")
+                }
+                append("\n\nThe Downloads folder is outside the vault, so other apps can see this zip.")
             })
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = {
-                scope.launch {
-                    val ok = zipper.saveToDownloads(file)
-                    system.toast(if (ok) "Saved to Downloads" else "Couldn't save the zip")
-                    zipper.discard()
-                }
-            }) { Text("Save to Downloads") }
+                system.share(listOf(zip.uri), "application/zip")
+                zipper.dismiss()
+            }) { Text("Share") }
         },
         dismissButton = {
             androidx.compose.foundation.layout.Row {
-                androidx.compose.material3.TextButton(onClick = { zipper.discard() }) { Text("Cancel") }
                 androidx.compose.material3.TextButton(onClick = {
-                    system.share(listOf(zipper.shareUri(file)), "application/zip")
-                    // Keep the file: the app you share to reads it after this dialog closes.
-                    zipper.ready = null
-                }) { Text("Share") }
+                    system.openDownloads()
+                    zipper.dismiss()
+                }) { Text("Open Downloads") }
+                androidx.compose.material3.TextButton(onClick = { zipper.dismiss() }) { Text("Done") }
             }
         },
     )

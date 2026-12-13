@@ -3,12 +3,12 @@ package com.mangashaduston.vaultgallery
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -23,45 +23,53 @@ import java.util.zip.ZipOutputStream
 /** One file to put in a zip: a name inside the archive and a way to read it. */
 class ZipSource(val name: String, val dateMs: Long, val open: () -> InputStream?)
 
+/** A finished zip in the phone's Downloads folder. */
+data class SavedZip(val uri: Uri, val name: String, val bytes: Long, val skipped: Int)
+
 /**
- * Packs selected photos and videos into one .zip in the app's private cache. From there it can be
- * saved to Downloads or shared. Only the newest zip is kept.
+ * Packs selected photos and videos into one .zip, written straight into the phone's Downloads
+ * folder. It stays there, so it can be shared, emailed or opened again later without redoing it.
  */
 class Zipper(private val context: Context) {
-    private val dir = File(context.cacheDir, "zips")
-
     var progress by mutableStateOf<ImportProgress?>(null)
         private set
-    /** The finished zip, waiting for the user to save or share it. */
-    var ready by mutableStateOf<File?>(null)
-    var skipped by mutableStateOf(0)
-        private set
+    /** The zip just saved, shown in a dialog until the user closes it. */
+    var ready by mutableStateOf<SavedZip?>(null)
+    var failed by mutableStateOf(false)
 
     init {
-        // Don't leave old zips of private photos lying around between launches.
-        dir.deleteRecursively()
+        // Earlier versions built zips in the app's cache. Clear any left behind.
+        File(context.cacheDir, "zips").deleteRecursively()
     }
 
     val busy: Boolean get() = progress != null
 
-    suspend fun make(sources: List<ZipSource>): File? {
+    suspend fun make(sources: List<ZipSource>): SavedZip? {
         if (sources.isEmpty() || busy) return null
         progress = ImportProgress(0, sources.size)
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-        val file = File(dir, "VaultGallery_$stamp.zip")
-        var failed = 0
-        val ok = withContext(Dispatchers.IO) {
-            runCatching {
-                dir.deleteRecursively()
-                dir.mkdirs()
+        val result = withContext(Dispatchers.IO) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "VaultGallery_$stamp.zip")
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = runCatching {
+                resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+            }.getOrNull() ?: return@withContext null
+            var skipped = 0
+            val ok = runCatching {
+                val out = resolver.openOutputStream(uri) ?: error("can't write")
                 val used = HashSet<String>()
-                ZipOutputStream(file.outputStream().buffered()).use { zip ->
+                ZipOutputStream(out.buffered()).use { zip ->
                     // Photos and videos are already compressed; storing them as-is is much faster.
                     zip.setLevel(Deflater.NO_COMPRESSION)
                     for ((index, source) in sources.withIndex()) {
                         val input = runCatching { source.open() }.getOrNull()
                         if (input == null) {
-                            failed++
+                            skipped++
                         } else {
                             input.use {
                                 val entry = ZipEntry(uniqueName(source.name, used))
@@ -74,17 +82,26 @@ class Zipper(private val context: Context) {
                         withContext(Dispatchers.Main) { progress = ImportProgress(index + 1, sources.size) }
                     }
                 }
-                failed < sources.size
+                skipped < sources.size
             }.getOrDefault(false)
+            if (!ok) {
+                runCatching { resolver.delete(uri, null, null) }
+                return@withContext null
+            }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            // MediaStore may have renamed it, e.g. "name (1).zip", if the name was taken.
+            var name = "VaultGallery_$stamp.zip"
+            var bytes = 0L
+            runCatching {
+                resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE), null, null, null)
+                    ?.use { c -> if (c.moveToFirst()) { name = c.getString(0) ?: name; bytes = c.getLong(1) } }
+            }
+            SavedZip(uri, name, bytes, skipped)
         }
         progress = null
-        skipped = failed
-        if (!ok) {
-            file.delete()
-            return null
-        }
-        ready = file
-        return file
+        failed = result == null
+        ready = result
+        return result
     }
 
     private fun uniqueName(name: String, used: MutableSet<String>): String {
@@ -99,29 +116,9 @@ class Zipper(private val context: Context) {
         return candidate
     }
 
-    /** Copies the zip into the phone's Downloads folder. */
-    suspend fun saveToDownloads(file: File): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val resolver = context.contentResolver
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-                ?: return@runCatching false
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
-                ?: return@runCatching false
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            true
-        }.getOrDefault(false)
-    }
-
-    fun shareUri(file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
-
-    fun discard() {
-        ready?.delete()
+    fun dismiss() {
         ready = null
+        failed = false
     }
 
     companion object {

@@ -77,7 +77,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun lock() {
         if (phase == Phase.Unlocked) {
             phase = Phase.Locked
-            zipper.discard()
+            zipper.dismiss()
         }
     }
 
