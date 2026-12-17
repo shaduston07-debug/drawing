@@ -203,9 +203,11 @@ private fun ZipReadyDialog(model: AppViewModel, system: SystemUi) {
         text = {
             Text(buildString {
                 append("${zip.name} ($size) is in your phone's Downloads folder. You can share or email it from there any time.")
+                if (zip.shrunkVideos > 0) append("\n\n${zip.shrunkVideos} videos were made smaller (720p).")
+                if (zip.leftOutVideos > 0) append("\n\n${zip.leftOutVideos} videos were left out, as you chose.")
                 if (zip.shrunkPhotos > 0) {
                     val saved = android.text.format.Formatter.formatShortFileSize(context, zip.savedBytes)
-                    append("\n\n${zip.shrunkPhotos} photos were made smaller (saving $saved). Videos are kept as they are.")
+                    append("\n\n${zip.shrunkPhotos} photos were made smaller. Saved $saved in all.")
                 }
                 if (zip.skipped > 0) append("\n\n${zip.skipped} items couldn't be read and were left out.")
                 if (zip.bytes > 25L * 1024 * 1024) {

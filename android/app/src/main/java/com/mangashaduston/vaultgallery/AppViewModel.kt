@@ -45,11 +45,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var zipImportResult by mutableStateOf<ZipImportResult?>(null)
 
     /** Builds the list off the main thread (it can be thousands of items), then zips it. */
-    fun startZip(sources: () -> List<ZipSource>) {
+    fun startZip(sources: () -> List<ZipSource>, options: ZipOptions) {
         if (zipper.busy) return
         viewModelScope.launch {
             val list = withContext(Dispatchers.Default) { sources() }
-            zipper.make(list)
+            zipper.make(list, options)
         }
     }
 

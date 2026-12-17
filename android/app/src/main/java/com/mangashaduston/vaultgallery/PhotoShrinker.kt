@@ -38,13 +38,13 @@ object PhotoShrinker {
      * Returns a smaller JPEG for [original], or null to keep the original: when it's already small,
      * a GIF, unreadable, or shrinking wouldn't save at least 15%.
      */
-    fun shrink(original: ByteArray, ext: String, tempDir: File): ByteArray? {
-        if (original.size < SMALL_ENOUGH || ext.lowercase() in NEVER_SHRINK) return null
+    fun shrink(original: ByteArray, ext: String, tempDir: File, size: PhotoSize = PhotoSize.High): ByteArray? {
+        if (original.size < size.smallEnough || ext.lowercase() in NEVER_SHRINK) return null
         val bitmap = runCatching {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(original))) { decoder, info, _ ->
                 val longest = max(info.size.width, info.size.height)
-                if (longest > MAX_SIDE) {
-                    val scale = MAX_SIDE.toFloat() / longest
+                if (longest > size.maxSide) {
+                    val scale = size.maxSide.toFloat() / longest
                     decoder.setTargetSize((info.size.width * scale).toInt(), (info.size.height * scale).toInt())
                 }
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -62,7 +62,7 @@ object PhotoShrinker {
                         canvas.drawBitmap(bitmap, 0f, 0f, null)
                     }
                 } else bitmap
-                opaque.compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
+                opaque.compress(Bitmap.CompressFormat.JPEG, size.quality, out)
                 if (opaque !== bitmap) opaque.recycle()
             }
             bitmap.recycle()

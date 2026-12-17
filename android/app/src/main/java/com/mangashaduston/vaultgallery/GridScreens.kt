@@ -7,6 +7,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.Arrangement
@@ -150,35 +152,107 @@ private fun ZipBar(progress: ImportProgress?) {
     }
 }
 
-/** Packs the selected items into one .zip. The finished zip is offered in [ZipReadyDialog]. */
+/** Asks how small to make the zip, then packs the selected items. The result shows in ZipReadyDialog. */
 @Composable
 private fun ZipButton(model: AppViewModel, enabled: Boolean, sources: () -> List<ZipSource>) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = context.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    var choosing by remember { mutableStateOf(false) }
+    var options by remember { mutableStateOf(ZipOptions.load(context)) }
+
+    fun go() {
+        options.save(context)
+        model.startZip(sources, options)
+    }
+
     // Ask once (Android 13+) to show zip progress as a notification; zipping works either way.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         model.keepUnlockedForSystemUi = false
-        model.startZip(sources)
+        go()
     }
-    IconButton(
-        // Runs in the view model's scope, so tapping Done mid-zip doesn't cancel it.
-        onClick = {
-            val needsAsking = android.os.Build.VERSION.SDK_INT >= 33 &&
-                androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                !prefs.getBoolean("askedNotifications", false)
-            if (needsAsking) {
-                prefs.edit().putBoolean("askedNotifications", true).apply()
-                model.keepUnlockedForSystemUi = true
-                askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                model.startZip(sources)
-            }
-        },
-        enabled = enabled && !model.zipper.busy,
-    ) {
+    IconButton(onClick = { choosing = true }, enabled = enabled && !model.zipper.busy) {
         Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_zip), "Make a zip")
     }
+    if (!choosing) return
+
+    val list = remember { sources() }
+    val photoBytes = list.filter { !it.isVideo }.sumOf { it.sizeBytes }
+    val videoBytes = list.filter { it.isVideo }.sumOf { it.sizeBytes }
+    val photoCount = list.count { !it.isVideo }
+    val videoCount = list.size - photoCount
+    fun mb(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
+
+    AlertDialog(
+        onDismissRequest = { choosing = false },
+        title = { Text("Make a zip") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("$photoCount photos (${mb(photoBytes)}) and $videoCount videos (${mb(videoBytes)}) selected.", fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                Text("Photo size", fontWeight = FontWeight.SemiBold)
+                for (size in PhotoSize.entries) {
+                    ChoiceRow(size.label, size.detail, options.photos == size) { options = options.copy(photos = size) }
+                }
+                if (videoCount > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Videos", fontWeight = FontWeight.SemiBold)
+                    for (choice in VideoChoice.entries) {
+                        ChoiceRow(choice.label, choice.detail, options.videos == choice) { options = options.copy(videos = choice) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("About ${mb(estimate(photoBytes, photoCount, videoBytes, options))} when done.", fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                choosing = false
+                val needsAsking = android.os.Build.VERSION.SDK_INT >= 33 &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                    !prefs.getBoolean("askedNotifications", false)
+                if (needsAsking) {
+                    prefs.edit().putBoolean("askedNotifications", true).apply()
+                    model.keepUnlockedForSystemUi = true
+                    askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    go()
+                }
+            }) { Text("Make zip") }
+        },
+        dismissButton = { TextButton(onClick = { choosing = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ChoiceRow(label: String, detail: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(label)
+            Text(detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A rough guess at the zip's size, so you can choose before waiting. */
+private fun estimate(photoBytes: Long, photoCount: Int, videoBytes: Long, options: ZipOptions): Long {
+    val perPhoto = when (options.photos) {
+        PhotoSize.High -> 1_300_000L
+        PhotoSize.Medium -> 550_000L
+        PhotoSize.Small -> 220_000L
+    }
+    val photos = minOf(photoBytes, perPhoto * photoCount)
+    val videos = when (options.videos) {
+        VideoChoice.Keep -> videoBytes
+        VideoChoice.Smaller -> videoBytes / 4
+        VideoChoice.LeaveOut -> 0L
+    }
+    return photos + videos
 }
 
 @Composable
